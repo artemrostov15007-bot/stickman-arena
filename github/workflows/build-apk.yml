@@ -15,41 +15,24 @@ jobs:
         with:
           node-version: '18'
 
-      - uses: actions/setup-java@v3
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Create package.json
+      - name: Make project and install
         run: |
-          cat > package.json << 'EOF'
-          {
-            "name": "stickman-arena",
-            "version": "1.0.0",
-            "private": true
-          }
-          EOF
-
-      - name: Create capacitor config
-        run: |
-          cat > capacitor.config.json << 'EOF'
-          {
-            "appId": "com.stickman.arena",
-            "appName": "Stickman Arena",
-            "webDir": "www"
-          }
-          EOF
-
-      - name: Install Capacitor
-        run: npm install @capacitor/core@6 @capacitor/android@6 @capacitor/cli@6
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/android@6 @capacitor/cli@6 --no-audit --no-fund
+          npx cap init "Stickman Arena" com.stickman.arena --web-dir=www
 
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Sync web
+      - name: Sync web assets
         run: npx cap sync android
 
-      - name: Build APK
+      - name: Build debug APK
         run: |
           cd android
           chmod +x gradlew
