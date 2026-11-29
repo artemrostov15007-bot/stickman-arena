@@ -1,0 +1,6 @@
+{
+  "appId": "com.stickman.party.arena",
+  "appName": "Stickman Party Arena",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
