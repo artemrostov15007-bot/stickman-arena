@@ -1,8 +1,7 @@
 const App = (() => {
     let canvas, ctx;
-    let humanCount = 1;
-    let totalPlayers = 4;
-    let currentGame = 'jump';
+    let playerCount = 2;
+    let currentGame = 'arena';
     let gameInterval = null;
     let animationFrameId = null;
     let gameTimeLeft = 30;
@@ -10,56 +9,45 @@ const App = (() => {
     const playerColors = ['#ff0055', '#00ffff', '#ffcc00', '#00ff66'];
     let players = [];
     let gameState = {};
-    let particles = [];
-    let screenShakeTimer = 0;
-    const touches = {};
+    const joysticks = {};
 
     function init() {
         canvas = document.getElementById('gameCanvas');
         ctx = canvas.getContext('2d');
-        window.addEventListener('resize', autoResize);
-
-        // Мультитач для людей
-        window.addEventListener('pointerdown', e => { touches[e.pointerId] = { x: e.clientX, y: e.clientY }; handleTouchAction(); });
-        window.addEventListener('pointermove', e => { if(touches[e.pointerId]) { touches[e.pointerId] = { x: e.clientX, y: e.clientY }; handleTouchAction(); } });
-        window.addEventListener('pointerup', e => { delete touches[e.pointerId]; });
-        window.addEventListener('pointercancel', e => { delete touches[e.pointerId]; });
-
-        autoResize();
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
     }
 
-    function autoResize() {
+    function resizeCanvas() {
         if (!canvas) return;
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
-        if (screen.orientation && screen.orientation.lock && window.innerWidth < window.innerHeight) {
-            screen.orientation.lock('landscape').catch(() => {});
-        }
     }
 
     function showScreen(screenId) {
         document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
         document.getElementById(screenId).classList.add('active');
         if(screenId === 'screen-game') {
-            autoResize();
+            resizeCanvas();
             initGame();
         } else {
             cancelAnimationFrame(animationFrameId);
             clearInterval(gameInterval);
+            document.getElementById('controlsOverlay').innerHTML = '';
         }
     }
 
     function setPlayers(count) {
-        humanCount = count;
+        playerCount = count;
         document.querySelectorAll('.player-card').forEach((card, idx) => {
-            if(idx + 1 === count) card.classList.add('selected');
+            let val = idx === 0 ? 2 : 4;
+            if(val === count) card.classList.add('selected');
             else card.classList.remove('selected');
         });
     }
 
     function startRandomGame() {
-        const games = ['jump', 'race', 'push', 'football'];
-        currentGame = games[Math.floor(Math.random() * games.length)];
+        currentGame = Math.random() < 0.5 ? 'arena' : 'football';
         showScreen('screen-game');
     }
 
@@ -68,47 +56,26 @@ const App = (() => {
         showScreen('screen-game');
     }
 
-    function spawnParticles(x, y, color, count = 10) {
-        for(let i = 0; i < count; i++) {
-            let angle = Math.random() * Math.PI * 2;
-            let speed = Math.random() * 5 + 2;
-            particles.push({
-                x: x, y: y,
-                vx: Math.cos(angle) * speed,
-                vy: Math.sin(angle) * speed,
-                radius: Math.random() * 4 + 2,
-                color: color,
-                alpha: 1.0,
-                decay: Math.random() * 0.03 + 0.02
-            });
-        }
-    }
-
-    function triggerShake() {
-        screenShakeTimer = 15;
-    }
-
     function initGame() {
         players = [];
-        particles = [];
         gameTimeLeft = 30;
-        
-        for(let i = 0; i < totalPlayers; i++) {
-            let isAi = (i >= humanCount);
+        document.getElementById('controlsOverlay').innerHTML = '';
+
+        for(let i = 0; i < playerCount; i++) {
+            let startX = canvas.width / 4 + (i % 2) * (canvas.width / 2);
+            let startY = canvas.height / 4 + Math.floor(i / 2) * (canvas.height / 2);
+
             players.push({
                 id: i,
-                x: Math.random() * (canvas.width - 150) + 75,
-                y: Math.random() * (canvas.height - 150) + 75,
-                radius: 24,
+                x: startX,
+                y: startY,
+                radius: 22,
                 color: playerColors[i],
                 score: 0,
-                isAi: isAi,
-                aiTargetX: Math.random() * canvas.width,
-                aiTargetY: Math.random() * canvas.height,
-                vx: (Math.random() - 0.5) * 4,
-                vy: (Math.random() - 0.5) * 4,
-                animTimer: Math.random() * 10
+                speed: 4.0
             });
+
+            createJoystick(i);
         }
 
         if(currentGame === 'football') {
@@ -127,217 +94,167 @@ const App = (() => {
         gameLoop();
     }
 
+    function createJoystick(id) {
+        let overlay = document.getElementById('controlsOverlay');
+        
+        let jx = (id % 2 === 0) ? 110 : canvas.width - 110;
+        let jy = (id < 2) ? canvas.height - 130; 
+        if(playerCount === 4 && id >= 2) {
+            jy = (id === 2) ? 140 : 140;
+            jx = (id === 2) ? 110 : canvas.width - 110;
+        }
+
+        joysticks[id] = { x: jx, y: jy, dx: 0, dy: 0, active: false, pointerId: null };
+
+        let jElem = document.createElement('div');
+        jElem.className = 'virtual-joystick';
+        jElem.style.left = jx + 'px';
+        jElem.style.top = jy + 'px';
+
+        let thumb = document.createElement('div');
+        thumb.className = 'joystick-thumb';
+        jElem.appendChild(thumb);
+        overlay.appendChild(jElem);
+
+        jElem.addEventListener('pointerdown', e => {
+            if(!joysticks[id].active) {
+                joysticks[id].active = true;
+                joysticks[id].pointerId = e.pointerId;
+                updateJoystick(e, jElem, thumb, id);
+            }
+        });
+
+        window.addEventListener('pointermove', e => {
+            if(joysticks[id].active && joysticks[id].pointerId === e.pointerId) {
+                updateJoystick(e, jElem, thumb, id);
+            }
+        });
+
+        window.addEventListener('pointerup', e => {
+            if(joysticks[id].active && joysticks[id].pointerId === e.pointerId) {
+                joysticks[id].active = false;
+                joysticks[id].dx = 0;
+                joysticks[id].dy = 0;
+                thumb.style.transform = `translate(0px, 0px)`;
+            }
+        });
+    }
+
+    function updateJoystick(e, jElem, thumb, id) {
+        let rect = jElem.getBoundingClientRect();
+        let centerX = rect.left + rect.width / 2;
+        let centerY = rect.top + rect.height / 2;
+        
+        let dx = e.clientX - centerX;
+        let dy = e.clientY - centerY;
+        let dist = Math.hypot(dx, dy);
+        let maxDist = 38;
+
+        if(dist > maxDist) {
+            dx = (dx / dist) * maxDist;
+            dy = (dy / dist) * maxDist;
+        }
+
+        thumb.style.transform = `translate(${dx}px, ${dy}px)`;
+        joysticks[id].dx = dx / maxDist;
+        joysticks[id].dy = dy / maxDist;
+    }
+
     function updateHud() {
         let html = '';
         players.forEach(p => {
-            let label = p.isAi ? `🤖 ИИ ${p.id+1}` : `👤 Игрок ${p.id+1}`;
-            html += `<div class="score-pill" style="border-color: ${p.color};">${label}: ${p.score}</div>`;
+            html += `<div class="score-pill" style="border-color: ${p.color};">П${p.id+1}: ${p.score}</div>`;
         });
         document.getElementById('hudScores').innerHTML = html;
     }
 
-    function handleTouchAction() {
-        if(currentGame === 'race') {
-            Object.values(touches).forEach(t => {
-                let sectionWidth = canvas.width / totalPlayers;
-                let pIdx = Math.floor(t.x / sectionWidth);
-                if(players[pIdx] && !players[pIdx].isAi) {
-                    players[pIdx].score += 1;
-                    spawnParticles(players[pIdx].x, players[pIdx].y, players[pIdx].color, 5);
-                    updateHud();
-                    if(players[pIdx].score >= 50) endGame(players[pIdx]);
-                }
-            });
-        }
-    }
-
     function gameLoop() {
-        ctx.save();
-        if(screenShakeTimer > 0) {
-            screenShakeTimer--;
-            let offsetX = (Math.random() - 0.5) * 10;
-            let offsetY = (Math.random() - 0.5) * 10;
-            ctx.translate(offsetX, offsetY);
-        }
-
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        // Линии разделения экрана
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
         ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(canvas.width/2, 0); ctx.lineTo(canvas.width/2, canvas.height); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(0, canvas.height/2); ctx.lineTo(canvas.width, canvas.height/2); ctx.stroke();
-
-        // Управление людьми
-        Object.values(touches).forEach(t => {
-            let pIdx = 0;
-            if (t.x > canvas.width / 2) pIdx += 1;
-            if (t.y > canvas.height / 2) pIdx += 2;
-            let p = players[pIdx];
-            if(p && !p.isAi) {
-                p.vx += (t.x - p.x) * 0.015;
-                p.vy += (t.y - p.y) * 0.015;
-            }
-        });
-
-        // ИИ боты
-        players.forEach(p => {
-            if(p.isAi) {
-                if(currentGame === 'football' && gameState.ball) {
-                    p.aiTargetX = gameState.ball.x;
-                    p.aiTargetY = gameState.ball.y;
-                } else if(currentGame === 'push') {
-                    let target = players.reduce((prev, curr) => (curr.id !== p.id && Math.hypot(curr.x - p.x, curr.y - p.y) < Math.hypot(prev.x - p.x, prev.y - p.y)) ? curr : prev, players[0]);
-                    if(target) {
-                        p.aiTargetX = target.x;
-                        p.aiTargetY = target.y;
-                    }
-                } else {
-                    if(Math.hypot(p.x - p.aiTargetX, p.y - p.aiTargetY) < 40 || Math.random() < 0.04) {
-                        p.aiTargetX = Math.random() * (canvas.width - 150) + 75;
-                        p.aiTargetY = Math.random() * (canvas.height - 150) + 75;
-                    }
-                }
-                p.vx += (p.aiTargetX - p.x) * 0.008;
-                p.vy += (p.aiTargetY - p.y) * 0.008;
-
-                if(currentGame === 'race' && Math.random() < 0.18) {
-                    p.score += 1;
-                    updateHud();
-                    if(p.score >= 50) endGame(p);
-                }
-            }
-
-            p.vx *= 0.92;
-            p.vy *= 0.92;
-            p.x += p.vx;
-            p.y += p.vy;
-
-            if(p.x < p.radius) { p.x = p.radius; p.vx *= -0.5; }
-            if(p.x > canvas.width - p.radius) { p.x = canvas.width - p.radius; p.vx *= -0.5; }
-            if(p.y < p.radius + 30) { p.y = p.radius + 30; p.vy *= -0.5; }
-            if(p.y > canvas.height - p.radius) { p.y = canvas.height - p.radius; p.vy *= -0.5; }
-
-            p.animTimer += Math.hypot(p.vx, p.vy) * 0.1;
-        });
-
-        // Столкновения
-        for(let i = 0; i < players.length; i++) {
-            for(let j = i + 1; j < players.length; j++) {
-                let dx = players[j].x - players[i].x;
-                let dy = players[j].y - players[i].y;
-                let dist = Math.hypot(dx, dy);
-                if(dist < players[i].radius + players[j].radius) {
-                    let angle = Math.atan2(dy, dx);
-                    let overlap = (players[i].radius + players[j].radius) - dist;
-                    players[i].x -= Math.cos(angle) * overlap * 0.5;
-                    players[i].y -= Math.sin(angle) * overlap * 0.5;
-                    players[j].x += Math.cos(angle) * overlap * 0.5;
-                    players[j].y += Math.sin(angle) * overlap * 0.5;
-
-                    players[i].vx -= Math.cos(angle) * 2;
-                    players[i].vy -= Math.sin(angle) * 2;
-                    players[j].vx += Math.cos(angle) * 2;
-                    players[j].vy += Math.sin(angle) * 2;
-
-                    if(currentGame === 'push' && Math.random() < 0.2) {
-                        triggerShake();
-                        spawnParticles((players[i].x + players[j].x)/2, (players[i].y + players[j].y)/2, '#ffcc00', 4);
-                    }
-                }
-            }
+        if(playerCount === 2) {
+            ctx.beginPath(); ctx.moveTo(canvas.width/2, 0); ctx.lineTo(canvas.width/2, canvas.height); ctx.stroke();
+        } else if(playerCount === 4) {
+            ctx.beginPath(); ctx.moveTo(canvas.width/2, 0); ctx.lineTo(canvas.width/2, canvas.height); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0, canvas.height/2); ctx.lineTo(canvas.width, canvas.height/2); ctx.stroke();
         }
 
-        // Рендер мини-игр
-        if(currentGame === 'race') {
-            let trackHeight = canvas.height / totalPlayers;
-            players.forEach((p, idx) => {
-                ctx.fillStyle = 'rgba(255,255,255,0.04)';
-                ctx.fillRect(50, idx * trackHeight + 20, canvas.width - 100, trackHeight - 40);
-                let progressX = 100 + (p.score / 50) * (canvas.width - 200);
-                drawStickmanAnimated(progressX, idx * trackHeight + trackHeight / 2, p.color, p.animTimer);
-            });
+        players.forEach(p => {
+            let j = joysticks[p.id];
+            if(j && j.active) {
+                p.x += j.dx * p.speed;
+                p.y += j.dy * p.speed;
+            }
+
+            p.x = Math.max(p.radius, Math.min(canvas.width - p.radius, p.x));
+            p.y = Math.max(p.radius + 40, Math.min(canvas.height - p.radius, p.y));
+        });
+
+        if(currentGame === 'arena') {
+            for(let i = 0; i < players.length; i++) {
+                for(let j = i + 1; j < players.length; j++) {
+                    let dx = players[j].x - players[i].x;
+                    let dy = players[j].y - players[i].y;
+                    let dist = Math.hypot(dx, dy);
+                    if(dist < 44) {
+                        let angle = Math.atan2(dy, dx);
+                        players[i].x -= Math.cos(angle) * 2.5;
+                        players[i].y -= Math.sin(angle) * 2.5;
+                        players[j].x += Math.cos(angle) * 2.5;
+                        players[j].y += Math.sin(angle) * 2.5;
+                        players[i].score += 1;
+                        updateHud();
+                    }
+                }
+            }
         } else if(currentGame === 'football') {
             let b = gameState.ball;
             b.x += b.vx; b.y += b.vy;
             b.vx *= 0.98; b.vy *= 0.98;
-            if(b.x < b.radius || b.x > canvas.width - b.radius) { b.vx *= -1; triggerShake(); }
-            if(b.y < b.radius + 30 || b.y > canvas.height - b.radius) { b.vy *= -1; triggerShake(); }
+            if(b.x < b.radius || b.x > canvas.width - b.radius) b.vx *= -1;
+            if(b.y < b.radius + 40 || b.y > canvas.height - b.radius) b.vy *= -1;
 
-            ctx.shadowColor = '#00ffff';
-            ctx.shadowBlur = 15;
             ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
             ctx.fillStyle = '#fff'; ctx.fill(); ctx.closePath();
-            ctx.shadowBlur = 0;
 
             players.forEach(p => {
                 let dist = Math.hypot(b.x - p.x, b.y - p.y);
                 if(dist < p.radius + b.radius) {
-                    b.vx = (b.x - p.x) * 0.4 + p.vx;
-                    b.vy = (b.y - p.y) * 0.4 + p.vy;
+                    b.vx = (b.x - p.x) * 0.4;
+                    b.vy = (b.y - p.y) * 0.4;
                     p.score += 1;
-                    triggerShake();
-                    spawnParticles(b.x, b.y, p.color, 8);
                     updateHud();
                 }
-                drawStickmanAnimated(p.x, p.y, p.color, p.animTimer);
             });
-        } else {
-            players.forEach(p => drawStickmanAnimated(p.x, p.y, p.color, p.animTimer));
         }
 
-        // Частицы
-        for(let i = particles.length - 1; i >= 0; i--) {
-            let pt = particles[i];
-            pt.x += pt.vx;
-            pt.y += pt.vy;
-            pt.alpha -= pt.decay;
-            if(pt.alpha <= 0) {
-                particles.splice(i, 1);
-                continue;
-            }
-            ctx.save();
-            ctx.globalAlpha = pt.alpha;
-            ctx.fillStyle = pt.color;
-            ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-        }
-
-        ctx.restore();
+        players.forEach(drawStickman);
         animationFrameId = requestAnimationFrame(gameLoop);
     }
 
-    function drawStickmanAnimated(x, y, color, anim) {
-        ctx.save();
-        ctx.strokeStyle = color;
+    function drawStickman(p) {
+        ctx.strokeStyle = p.color;
         ctx.lineWidth = 4.5;
         ctx.lineCap = 'round';
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 10;
-
-        let swing = Math.sin(anim) * 8;
-
         // Голова
-        ctx.beginPath(); ctx.arc(x, y - 16, 11, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x, p.y - 15, 10, 0, Math.PI * 2); ctx.stroke();
         // Тело
-        ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 16); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(p.x, p.y - 5); ctx.lineTo(p.x, p.y + 15); ctx.stroke();
         // Руки
-        ctx.beginPath(); ctx.moveTo(x - 12, y + swing * 0.5); ctx.lineTo(x + 12, y - swing * 0.5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(p.x - 12, p.y); ctx.lineTo(p.x + 12, p.y); ctx.stroke();
         // Ноги
         ctx.beginPath(); 
-        ctx.moveTo(x, y + 16); ctx.lineTo(x - 12 + swing, y + 32); 
-        ctx.moveTo(x, y + 16); ctx.lineTo(x + 12 - swing, y + 32); 
+        ctx.moveTo(p.x, p.y + 15); ctx.lineTo(p.x - 10, p.y + 30); 
+        ctx.moveTo(p.x, p.y + 15); ctx.lineTo(p.x + 10, p.y + 30); 
         ctx.stroke();
-
-        ctx.restore();
     }
 
-    function endGame(forcedWinner = null) {
+    function endGame() {
         clearInterval(gameInterval);
         cancelAnimationFrame(animationFrameId);
-        let winner = forcedWinner || players.reduce((prev, current) => (prev.score > current.score) ? prev : current);
-        let label = winner.isAi ? `🤖 ИИ ${winner.id + 1}` : `👤 Игрок ${winner.id + 1}`;
-        document.getElementById('winnerText').innerText = `Победил ${label}! 🎉`;
+        let winner = players.reduce((prev, current) => (prev.score > current.score) ? prev : current);
+        document.getElementById('winnerText').innerText = `Победил Игрок ${winner.id + 1}! 🎉`;
         showScreen('screen-results');
     }
 
