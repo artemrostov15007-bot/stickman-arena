@@ -20,8 +20,22 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install dependencies
-        run: npm install
+      - name: Check web files
+        run: |
+          ls -la
+          ls -la www || (echo "НЕТ ПАПКИ www" && exit 1)
+          wc -c www/index.html
+
+      - name: Generate config files
+        run: |
+          rm -f package.json capacitor.config.json
+          printf '%s\n' '{' '  "name": "stickman-arena",' '  "version": "1.0.0",' '  "private": true' '}' > package.json
+          printf '%s\n' '{' '  "appId": "com.stickman.arena",' '  "appName": "Stickman Arena",' '  "webDir": "www"' '}' > capacitor.config.json
+          echo "--- package.json ---"
+          cat package.json
+
+      - name: Install Capacitor
+        run: npm install @capacitor/core@6 @capacitor/android@6 @capacitor/cli@6 --no-audit --no-fund
 
       - name: Add Android platform
         run: npx cap add android
