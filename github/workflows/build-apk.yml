@@ -13,37 +13,43 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '18'
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v3
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Check web files
+      - name: Create package.json
         run: |
-          ls -la
-          ls -la www || (echo "НЕТ ПАПКИ www" && exit 1)
-          wc -c www/index.html
+          cat > package.json << 'EOF'
+          {
+            "name": "stickman-arena",
+            "version": "1.0.0",
+            "private": true
+          }
+          EOF
 
-      - name: Generate config files
+      - name: Create capacitor config
         run: |
-          rm -f package.json capacitor.config.json
-          printf '%s\n' '{' '  "name": "stickman-arena",' '  "version": "1.0.0",' '  "private": true' '}' > package.json
-          printf '%s\n' '{' '  "appId": "com.stickman.arena",' '  "appName": "Stickman Arena",' '  "webDir": "www"' '}' > capacitor.config.json
-          echo "--- package.json ---"
-          cat package.json
+          cat > capacitor.config.json << 'EOF'
+          {
+            "appId": "com.stickman.arena",
+            "appName": "Stickman Arena",
+            "webDir": "www"
+          }
+          EOF
 
       - name: Install Capacitor
-        run: npm install @capacitor/core@6 @capacitor/android@6 @capacitor/cli@6 --no-audit --no-fund
+        run: npm install @capacitor/core@6 @capacitor/android@6 @capacitor/cli@6
 
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Sync web assets
+      - name: Sync web
         run: npx cap sync android
 
-      - name: Build debug APK
+      - name: Build APK
         run: |
           cd android
           chmod +x gradlew
